@@ -1,0 +1,1568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vector Path Visualizer</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1f2328; --muted: #5f6670; --line: #d9dde3;
+    --field: #fbfbfc; --err: #c92a2a;
+    --ca: #e03131; --cb: #1971c2; --cc: #2f9e44; --cp: #7048e8; --cpath: #e8590c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink); display: flex;
+  }
+  #panel {
+    width: 370px; flex: none; background: var(--panel); border-right: 1px solid var(--line);
+    overflow-y: auto; padding: 18px 20px 28px;
+  }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
+  .sub code, .help code { background: #eef0f3; padding: 1px 4px; border-radius: 4px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 0 8px; }
+  label.vec { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 10px 0 4px; font-family: "Cambria Math", Georgia, serif; font-size: 16px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .opt { color: var(--muted); font-weight: 400; font-size: 12px; font-family: system-ui, sans-serif; }
+  input[type=text], select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--field); color: var(--ink); font: 15px/1.3 ui-monospace, Consolas, "Courier New", monospace;
+  }
+  select { font-family: inherit; font-size: 14px; }
+  input[type=text]:focus, select:focus { outline: 2px solid #a5b4fc; border-color: #818cf8; }
+  input.bad { border-color: var(--err); background: #fff5f5; }
+  .err { color: var(--err); font-size: 12.5px; min-height: 0; margin-top: 3px; }
+  .field { position: relative; }
+  .bubble {
+    position: absolute; left: 0; right: 0; top: calc(100% + 9px); z-index: 5;
+    display: flex; align-items: center; gap: 10px;
+    background: #1f2328; color: #fff; border-radius: 8px; padding: 9px 10px 9px 12px;
+    font-size: 13px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0,0,0,.2);
+    animation: pop .16s ease-out;
+  }
+  .bubble[hidden] { display: none; }
+  .bubble::before {
+    content: ""; position: absolute; top: -6px; left: 22px;
+    border: 6px solid transparent; border-top: 0; border-bottom-color: #1f2328;
+  }
+  .bubble .msg { flex: 1; }
+  .bubble button { padding: 4px 10px; font-size: 12.5px; border: 0; border-radius: 6px; }
+  .bubble .fix { background: #fff; color: #1f2328; font-weight: 600; }
+  .bubble .fix:hover { background: #e9ecef; }
+  .bubble .x { background: transparent; color: #adb5bd; padding: 2px 4px; font-size: 16px; line-height: 1; }
+  .bubble .x:hover { background: transparent; color: #fff; }
+  @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
+  .times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .times label { font-size: 12.5px; color: var(--muted); display: block; margin-bottom: 3px; }
+  .tctl { display: flex; align-items: center; gap: 8px; }
+  .tctl input[type=range] { flex: 1; accent-color: var(--cp); }
+  button {
+    font: inherit; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); cursor: pointer; white-space: nowrap;
+  }
+  button:hover { background: #f1f3f5; }
+  button.primary { background: var(--cp); border-color: var(--cp); color: #fff; min-width: 82px; }
+  button.primary:hover { background: #5f3dc4; }
+  .row2 { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .row2 select { width: auto; padding: 4px 6px; }
+  details.help { margin-top: 20px; font-size: 13px; color: var(--muted); }
+  details.help summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+  details.help ul { padding-left: 18px; margin: 6px 0; }
+
+  #view { flex: 1; position: relative; min-width: 0; background: #fff; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #readout {
+    position: absolute; left: 18px; right: 200px; top: 14px; text-align: left;
+    font: italic 600 clamp(22px, 2.6vw, 36px)/1.2 "Cambria Math", "Times New Roman", Georgia, serif;
+    color: var(--ink); pointer-events: none;
+    text-shadow: 0 0 4px #fff, 0 0 8px #fff, 0 0 12px #fff;
+  }
+  #readout .op { font-style: normal; font-weight: 400; color: var(--muted); padding: 0 .12em; }
+  /* two rows: p(t) = a(t) + b(t), then the same sum with the typed equations; the = signs line up */
+  #readout .eqs { display: inline-grid; grid-template-columns: auto auto; align-items: baseline; }
+  #readout .eqs .typed { font-size: .72em; }
+  #readout sup { font-size: .68em; line-height: 0; }
+  #readout .empty { font: 15px system-ui, sans-serif; color: var(--muted); }
+  #stale { color: var(--err); font: normal 12.5px system-ui, sans-serif; margin-top: 4px; }
+  @media (max-width: 1000px) { #readout { right: 16px; } }
+  #viewbtns { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .pathToggle {
+    display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none;
+    font: 600 21px system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+    background: rgba(255,255,255,.92); border: 1.5px solid var(--line); border-radius: 10px;
+    padding: 7px 14px 7px 11px; box-shadow: 0 1px 4px rgba(0,0,0,.08);
+  }
+  .pathToggle:hover { border-color: #adb5bd; }
+  #viewbtns .pathToggle:not(.small) { align-self: stretch; }   /* the three big boxes share one width */
+  /* Collapse / expand tab for the upper a, b, c pane; sits on the divider between the panes */
+  .sepToggle {
+    position: absolute; z-index: 3;
+    font: 600 14px system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+    padding: 5px 16px; border-radius: 999px; border: 2px solid #343a40; background: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.15);
+  }
+  .sepToggle:hover { background: #f1f3f5; }
+  .sepToggle[hidden] { display: none; }
+  /* smaller toggle under "Display path" */
+  .pathToggle.small { font-size: 15px; gap: 7px; padding: 4px 10px 4px 8px; border-radius: 8px; }
+  .pathToggle.small input { width: 16px; height: 16px; }
+  .pathToggle input { width: 22px; height: 22px; margin: 0; accent-color: #111; cursor: pointer; }
+  #hint { position: absolute; right: 12px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+
+  /* Hide / show tab for the data table; sits on the border between the graph and the table */
+  #tableEdge { flex: none; width: 0; position: relative; z-index: 4; }
+  #tableToggle {
+    position: absolute; top: 50%; left: 0; transform: translate(-50%, -50%);
+    writing-mode: vertical-rl; padding: 14px 5px;
+    font: 600 13px system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink);
+    border-radius: 999px; border: 2px solid #343a40; background: #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.15);
+  }
+  #tableToggle:hover { background: #f1f3f5; }
+  /* with the table hidden the border is the window's edge: keep the tab fully on screen */
+  body.noTable #tableToggle { transform: translate(calc(-100% - 6px), -50%); }
+  body.noTable #tablePane { display: none; }
+  #tablePane {
+    width: clamp(260px, 30vw, 460px); flex: none; background: var(--panel);
+    border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0;
+  }
+  #tableHead { padding: 14px 14px 8px; font-weight: 600; font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  #tableHead span { color: var(--muted); font-weight: 400; font-size: 12px; }
+  #tableWrap { flex: 1; overflow: auto; min-height: 0; border-top: 1px solid var(--line); }
+  #dataTable { border-collapse: collapse; width: 100%; font: 14.5px/1.4 ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  #dataTable th {
+    position: sticky; top: 0; z-index: 1; background: #f8f9fa; text-align: left;
+    padding: 6px 10px; border-bottom: 1px solid var(--line);
+    font: italic 700 16px "Cambria Math", Georgia, serif; white-space: nowrap;
+  }
+  #dataTable td { padding: 3px 10px; white-space: nowrap; border-bottom: 1px solid #f1f3f5; }
+  #dataTable tbody tr { cursor: pointer; }
+  #dataTable tbody tr:hover td { background: #f8f9fa; }
+  #dataTable tbody tr.cur td { background: #e9e2ff; font-weight: 700; }
+  #dataTable tbody tr.cur td:first-child { box-shadow: inset 4px 0 0 var(--cp); }
+  /* Boxed cells: p(t) when only the position vector is shown; a, b, c when only end-to-end is shown */
+  #dataTable.boxP tbody tr.cur td.vp,
+  #dataTable.boxABC tbody tr.cur td.va,
+  #dataTable.boxABC tbody tr.cur td.vb,
+  #dataTable.boxABC tbody tr.cur td.vc {
+    outline: 3px solid var(--box); outline-offset: -3px; background: #fff; color: var(--box);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--box) 55%, transparent);
+  }
+  #dataTable td.vp { --box: var(--cp); }
+  #dataTable td.va { --box: var(--ca); }
+  #dataTable td.vb { --box: var(--cb); }
+  #dataTable td.vc { --box: var(--cc); }
+  #dataTable .plus { padding: 0 1px; width: 1ch; text-align: center; color: transparent; font: 700 16px system-ui, sans-serif; }
+  #dataTable.boxABC tbody tr.cur td.plus { color: var(--ink); }
+  /* Hovering a(3), b(3), c(3) or p(3) on the graph spotlights that cell in the current row */
+  #dataTable.hov-a tbody tr.cur td.va,
+  #dataTable.hov-b tbody tr.cur td.vb,
+  #dataTable.hov-c tbody tr.cur td.vc,
+  #dataTable.hov-p tbody tr.cur td.vp {
+    font-size: 18px; font-weight: 800; background: #fff; color: var(--box);
+    outline: 4px solid var(--box); outline-offset: -4px;
+    box-shadow: 0 0 16px color-mix(in srgb, var(--box) 70%, transparent);
+  }
+  .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; font-size: .92em; line-height: 1.15; margin: 0 1px; }
+  .frac > span:first-child { border-bottom: 1.5px solid currentColor; padding: 0 2px; }
+  #tableNote { padding: 8px 14px; font-size: 12px; color: var(--muted); }
+  #tableNote:empty { display: none; }
+
+  @media (max-width: 760px) {
+    body { flex-direction: column; height: auto; }
+    #panel { width: 100%; border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }
+    #view { height: 75vh; flex: none; }
+    #tablePane { width: 100%; height: 60vh; border-left: 0; border-top: 1px solid var(--line); }
+    #tableEdge { width: auto; height: 0; }
+    #tableToggle { writing-mode: horizontal-tb; top: 0; left: 50%; padding: 5px 16px; }
+    body.noTable #tableToggle { transform: translate(-50%, calc(-100% - 6px)); }
+  }
+</style>
+</head>
+<body>
+<aside id="panel">
+  <h1>Vector Path Visualizer</h1>
+  <p class="sub">p(t) = a(t) + b(t) + c(t). Type vectors like <code>&lt;cos(t), sin(t)&gt;</code>, <code>t&lt;1, 2&gt;</code> or, for 3D, <code>&lt;cos(t), sin(t), t&gt;</code>.</p>
+
+  <select id="preset" aria-label="Load an example">
+    <option value="">Load an example…</option>
+  </select>
+
+  <h2>Vector functions</h2>
+  <label class="vec" for="inA"><span class="sw" style="background:var(--ca)"></span>a(t)</label>
+  <div class="field"><input type="text" id="inA" spellcheck="false" autocomplete="off"><div class="bubble" id="bubA" role="alert" hidden></div></div>
+  <div class="err" id="errA"></div>
+
+  <label class="vec" for="inB"><span class="sw" style="background:var(--cb)"></span>b(t) <span class="opt">optional</span></label>
+  <div class="field"><input type="text" id="inB" spellcheck="false" autocomplete="off"><div class="bubble" id="bubB" role="alert" hidden></div></div>
+  <div class="err" id="errB"></div>
+
+  <label class="vec" for="inC"><span class="sw" style="background:var(--cc)"></span>c(t) <span class="opt">optional</span></label>
+  <div class="field"><input type="text" id="inC" spellcheck="false" autocomplete="off"><div class="bubble" id="bubC" role="alert" hidden></div></div>
+  <div class="err" id="errC"></div>
+
+  <h2>Time</h2>
+  <div class="times">
+    <div><label for="inT0">Start</label><input type="text" id="inT0" spellcheck="false"></div>
+    <div><label for="inT1">End</label><input type="text" id="inT1" spellcheck="false"></div>
+    <div><label for="inDT">Step</label><input type="text" id="inDT" spellcheck="false"></div>
+  </div>
+  <div class="err" id="errT"></div>
+
+
+  <h2>Current time t</h2>
+  <div class="tctl">
+    <button class="primary" id="play">▶ Play</button>
+    <input type="range" id="tslider" min="0" max="1" step="any" value="0" aria-label="Current t">
+  </div>
+  <div class="row2">
+    Speed
+    <select id="speed">
+      <option value="0.25">0.25×</option>
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="2">2×</option>
+      <option value="4">4×</option>
+    </select>
+    <label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="chkLoop" checked style="accent-color:var(--cp)">Loop</label>
+  </div>
+
+  <details class="help">
+    <summary>How to type equations</summary>
+    <ul>
+      <li>Write vectors with <code>&lt; &gt;</code> brackets, components separated by commas: <code>&lt;t, 2t&gt;</code>. Parentheses <code>( )</code> are only for grouping.</li>
+      <li>You can scale and add vectors: <code>t&lt;1, 2&gt;</code>, <code>t*&lt;1, 2&gt;</code>, <code>&lt;1, 2&gt; + t&lt;3, 1&gt;</code>, <code>cos(t)&lt;1, 0&gt; + sin(t)&lt;0, 1&gt;</code></li>
+      <li><code>|&lt;3, 4&gt;|</code> is the length of a vector (5).</li>
+      <li>Use <code>t</code> as the variable. Operators: <code>+ - * / ^</code></li>
+      <li>Multiplication can be implied: <code>2t</code>, <code>3cos(t)</code>, <code>t sin t</code></li>
+      <li>Functions: sin cos tan sec csc cot, arcsin arccos arctan (or <code>sin^-1</code>), sinh cosh tanh, sqrt, abs or <code>|t|</code>, ln, log (base 10), exp</li>
+      <li>Constants: <code>pi</code> (or π) and <code>e</code></li>
+      <li><code>sin^2(t)</code> means (sin t)².</li>
+      <li>Start, end and step can be expressions too, e.g. <code>2pi</code> or <code>pi/12</code>.</li>
+      <li>Leave b(t) and/or c(t) blank to omit them.</li>
+      <li>If any vector has 3 components, the view switches to 3D (drag to rotate).</li>
+    </ul>
+  </details>
+</aside>
+
+<main id="view">
+  <canvas id="cv"></canvas>
+  <div id="readout"></div>
+  <button id="sepToggle" class="sepToggle" hidden></button>
+  <div id="viewbtns"><label class="pathToggle"><input type="checkbox" id="chkABC" checked>Display sum</label><label class="pathToggle"><input type="checkbox" id="chkP" checked>Display p(t)</label><label class="pathToggle"><input type="checkbox" id="chkPath">Display path</label><label class="pathToggle small"><input type="checkbox" id="chkNoLabels">Hide labels</label></div>
+  <div id="hint"></div>
+</main>
+
+<div id="tableEdge"><button id="tableToggle" title="Hide the data table">Hide data table ▶</button></div>
+
+<aside id="tablePane">
+  <div id="tableHead">Data table <span id="rowCount"></span></div>
+  <div id="tableWrap">
+    <table id="dataTable"><thead></thead><tbody></tbody></table>
+    <div id="tableNote"></div>
+  </div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= Expression parser ================= */
+// Every value is either a number (scalar) or a vector written with < > brackets.
+// Vectors can be scaled and added: t<1,2>, t*<1,2>, <1,2> + t<3,1>, cos(t)<1,0> + sin(t)<0,1>
+const FUNCS = {
+  sin: Math.sin, cos: Math.cos, tan: Math.tan,
+  sec: x => 1 / Math.cos(x), csc: x => 1 / Math.sin(x), cot: x => 1 / Math.tan(x),
+  asin: Math.asin, acos: Math.acos, atan: Math.atan,
+  arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan,
+  sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+  sqrt: Math.sqrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp,
+  floor: Math.floor, ceil: Math.ceil, sign: Math.sign
+};
+const INVERSE = { sin: Math.asin, cos: Math.acos, tan: Math.atan };
+const NAMES = [...Object.keys(FUNCS), 'pi', 'e', 't'].sort((a, b) => b.length - a.length);
+
+// An error that should pop up the "use < > brackets" bubble; `fix` is the corrected text.
+function angleError(msg, fix) { const e = new Error(msg); e.angle = true; e.fix = fix; return e; }
+
+// Replace the parenthesis pair that opens at index `open` with < >
+function swapParens(src, open) {
+  let d = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === '(' || c === '[') d++;
+    else if (c === ')' || c === ']') {
+      if (--d === 0) return src.slice(0, open) + '<' + src.slice(open + 1, i) + '>' + src.slice(i + 1);
+    }
+  }
+  return src.slice(0, open) + '<' + src.slice(open + 1) + '>';
+}
+
+// Token positions (`at`) index into the original text, so fixes can be applied to it.
+function tokenize(src) {
+  src = src.replace(/[−–]/g, '-').replace(/[·×]/g, '*').replace(/\[/g, '(').replace(/\]/g, ')')
+           .replace(/[⟨〈]/g, '<').replace(/[⟩〉]/g, '>');
+  const toks = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/[0-9.]/.test(ch)) {
+      const m = /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(src.slice(i));
+      if (!m) throw new Error(`Unexpected "${ch}"`);
+      toks.push({ type: 'num', v: parseFloat(m[0]), at: i });
+      i += m[0].length;
+      continue;
+    }
+    if (/[a-zA-Z]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[a-zA-Z]/.test(src[j])) j++;
+      const word = src.slice(i, j).toLowerCase();
+      let k = 0;
+      while (k < word.length) {
+        const name = NAMES.find(n => word.startsWith(n, k));
+        if (!name) throw new Error(`Unknown name "${word.slice(k)}" (use t as the variable)`);
+        toks.push({ type: 'id', v: name, at: i + k });
+        k += name.length;
+      }
+      i = j;
+      continue;
+    }
+    if (ch === 'π') { toks.push({ type: 'id', v: 'pi', at: i }); i++; continue; }
+    if (ch === '*' && src[i + 1] === '*') { toks.push({ type: 'op', v: '^', at: i }); i += 2; continue; }
+    if ('+-*/^()|,<>'.includes(ch)) { toks.push({ type: 'op', v: ch, at: i }); i++; continue; }
+    throw new Error(`Unexpected character "${ch}"`);
+  }
+  return toks;
+}
+
+const S = f => ({ vec: false, f });
+const V = (dim, f) => ({ vec: true, dim, f });
+const toDim = (a, d) => (a.length < d ? [a[0], a[1], 0] : a);
+
+function addNodes(a, b, sign) {
+  if (a.vec !== b.vec) throw new Error(`Can't ${sign > 0 ? 'add' : 'subtract'} a number and a vector`);
+  if (!a.vec) return sign > 0 ? S(t => a.f(t) + b.f(t)) : S(t => a.f(t) - b.f(t));
+  const d = Math.max(a.dim, b.dim);
+  return V(d, t => { const x = toDim(a.f(t), d), y = toDim(b.f(t), d); return x.map((xi, k) => xi + sign * y[k]); });
+}
+function mulNodes(a, b) {
+  if (a.vec && b.vec) throw new Error("Can't multiply two vectors together");
+  if (!a.vec && !b.vec) return S(t => a.f(t) * b.f(t));
+  const [s, v] = a.vec ? [b, a] : [a, b];
+  return V(v.dim, t => { const k = s.f(t); return v.f(t).map(x => k * x); });
+}
+function divNodes(a, b) {
+  if (b.vec) throw new Error("Can't divide by a vector");
+  if (!a.vec) return S(t => a.f(t) / b.f(t));
+  return V(a.dim, t => { const k = b.f(t); return a.f(t).map(x => x / k); });
+}
+
+function compile(src) {
+  const toks = tokenize(src);
+  if (!toks.length) throw new Error('Empty expression');
+  let pos = 0;
+  const peek = () => toks[pos];
+  const next = () => toks[pos++];
+  const isOp = (tk, v) => tk && tk.type === 'op' && tk.v === v;
+  const isFunc = tk => tk && tk.type === 'id' && FUNCS[tk.v];
+  const startsFactor = tk => tk && (tk.type === 'num' || tk.type === 'id' || isOp(tk, '(') || isOp(tk, '<'));
+  const scalar = (n, msg) => { if (n.vec) throw new Error(msg); return n; };
+  const expect = v => {
+    const tk = next();
+    if (!isOp(tk, v)) throw new Error(tk ? `Expected "${v}" but found "${tk.v}"` : `Missing "${v}"`);
+  };
+
+  function expr() {
+    let n = term();
+    for (;;) {
+      const tk = peek();
+      if (isOp(tk, '+')) { next(); n = addNodes(n, term(), 1); }
+      else if (isOp(tk, '-')) { next(); n = addNodes(n, term(), -1); }
+      else return n;
+    }
+  }
+  function term() {
+    let n = unary();
+    for (;;) {
+      const tk = peek();
+      if (isOp(tk, '*')) { next(); n = mulNodes(n, unary()); }
+      else if (isOp(tk, '/')) { next(); n = divNodes(n, unary()); }
+      else if (startsFactor(tk)) n = mulNodes(n, power());   // implied multiplication
+      else return n;
+    }
+  }
+  function unary() {
+    const tk = peek();
+    if (isOp(tk, '-')) {
+      next();
+      const a = unary();
+      return a.vec ? V(a.dim, t => a.f(t).map(x => -x)) : S(t => -a.f(t));
+    }
+    if (isOp(tk, '+')) { next(); return unary(); }
+    return power();
+  }
+  function power() {
+    const b = primary();
+    if (isOp(peek(), '^')) {
+      next();
+      scalar(b, "Can't raise a vector to a power");
+      const e = scalar(unary(), 'An exponent must be a number, not a vector');
+      return S(t => Math.pow(b.f(t), e.f(t)));
+    }
+    return b;
+  }
+  function primary() {
+    const tk = next();
+    if (!tk) throw new Error('Expression ends too soon');
+    if (tk.type === 'num') { const v = tk.v; return S(() => v); }
+    if (isOp(tk, '(')) {
+      const n = expr();
+      if (isOp(peek(), ',')) throw angleError('Use < > brackets for vectors, like <t, 2t>', swapParens(src, tk.at));
+      expect(')');
+      return n;
+    }
+    if (isOp(tk, '<')) {
+      const parts = [];
+      for (;;) {
+        const c = expr();
+        if (c.vec) throw new Error("A vector can't go inside another vector");
+        parts.push(c.f);
+        if (!isOp(peek(), ',')) break;
+        next();
+      }
+      expect('>');
+      if (parts.length < 2 || parts.length > 3) throw new Error('A vector needs 2 or 3 components, like <t, 2t>');
+      return V(parts.length, t => parts.map(f => f(t)));
+    }
+    if (isOp(tk, '|')) {
+      const n = expr();
+      expect('|');
+      return n.vec ? S(t => Math.hypot(...n.f(t))) : S(t => Math.abs(n.f(t)));
+    }
+    if (tk.type === 'id') {
+      if (tk.v === 't') return S(t => t);
+      if (tk.v === 'pi') return S(() => Math.PI);
+      if (tk.v === 'e') return S(() => Math.E);
+      const f = FUNCS[tk.v];
+      let expo = null;
+      if (isOp(peek(), '^')) { next(); expo = scalar(unary(), 'An exponent must be a number, not a vector'); }
+      let arg;
+      if (isOp(peek(), '(')) arg = primary();
+      else {
+        const nx = peek();
+        if (!nx || isOp(nx, ')') || isOp(nx, ',') || isOp(nx, '>')) throw new Error(`${tk.v} needs an input, like ${tk.v}(t)`);
+        arg = unary();
+        while (startsFactor(peek()) && !isFunc(peek()) && !isOp(peek(), '<')) arg = mulNodes(arg, power());
+      }
+      scalar(arg, `${tk.v} needs a number, not a vector`);
+      if (expo) {
+        if (expo.f(0) === -1 && expo.f(1) === -1 && INVERSE[tk.v]) { const g = INVERSE[tk.v]; return S(t => g(arg.f(t))); }
+        return S(t => Math.pow(f(arg.f(t)), expo.f(t)));
+      }
+      return S(t => f(arg.f(t)));
+    }
+    throw new Error(`Unexpected "${tk.v}"`);
+  }
+
+  const node = expr();
+  if (isOp(peek(), ',')) throw angleError('Put vectors inside < > brackets, like <t, 2t>', '<' + src.trim() + '>');
+  if (pos < toks.length) throw new Error(`Unexpected "${toks[pos].v}"`);
+  return node;
+}
+
+function parseVector(src) {
+  if (!src.trim()) return null;
+  const n = compile(src);
+  if (!n.vec) throw new Error('This is a number, not a vector. Write vectors with < > brackets, like <t, 2t>');
+  return { dim: n.dim, f: n.f };
+}
+function parseScalar(src, label) {
+  if (!src.trim()) throw new Error(`${label} is blank`);
+  let n;
+  try { n = compile(src); } catch (e) { throw new Error(`${label}: ${e.message}`); }
+  if (n.vec) throw new Error(`${label} must be a number, not a vector`);
+  const v = n.f(0);
+  if (!isFinite(v)) throw new Error(`${label} is not a number`);
+  return v;
+}
+
+/* ================= State ================= */
+const $ = id => document.getElementById(id);
+const inputs = [$('inA'), $('inB'), $('inC')];
+const errs = [$('errA'), $('errB'), $('errC')];
+const tInputs = [$('inT0'), $('inT1'), $('inDT')];
+const canvas = $('cv'), ctx = canvas.getContext('2d');
+const slider = $('tslider'), playBtn = $('play');
+const css = getComputedStyle(document.documentElement);
+const COL = {
+  a: css.getPropertyValue('--ca').trim(), b: css.getPropertyValue('--cb').trim(),
+  c: css.getPropertyValue('--cc').trim(), p: css.getPropertyValue('--cp').trim(),
+  path: css.getPropertyValue('--cpath').trim()
+};
+const VCOL = [COL.a, COL.b, COL.c];
+const VNAME = ['a', 'b', 'c'];
+
+const state = {
+  comps: [null, null, null], dim: 2, t0: 0, t1: 1, dt: 0.1,
+  samples: [], fine: [], before: [], after: [], bbox: null, t: 0, valid: false, stale: false,
+  playing: false, speed: 1, animPos: 0,
+  showSep: true          // the upper pane with a, b, c on their own axes (collapsible)
+};
+const view2 = { cx: 0, cy: 0, scale: 50 };
+const view3 = { yaw: -2.2, pitch: 0.45, zoom: 1, panX: 0, panY: 0, center: [0, 0, 0], base: 50 };
+let W = 0, H = 0, DPR = 1;
+
+const PRESETS = [
+  { name: 'Circle', a: '<cos(t), sin(t)>', b: '', c: '', t0: '0', t1: '2pi', dt: 'pi/24' },
+  { name: 'Ellipse', a: '<3cos(t), 2sin(t)>', b: '', c: '', t0: '0', t1: '2pi', dt: '0.1' },
+  { name: 'Line: point + direction', a: '<1, 2>', b: 't<3, 1>', c: '', t0: '-2', t1: '2', dt: '0.25' },
+  { name: 'Circle with a moving center', a: '<t, 0>', b: '<cos(t), sin(t)>', c: '', t0: '0', t1: '4pi', dt: '0.1' },
+  { name: 'Epicycles', a: '<3cos(t), 3sin(t)>', b: '<cos(7t), sin(7t)>', c: '<0.5cos(-15t), 0.5sin(-15t)>', t0: '0', t1: '2pi', dt: '0.01' },
+  { name: 'Projectile', a: '<0, 2>', b: '<3t, 4t>', c: '<0, -4.9t^2>', t0: '0', t1: '1.15', dt: '0.05' },
+  { name: 'Spiral', a: '<t cos(t), t sin(t)>', b: '', c: '', t0: '0', t1: '6pi', dt: '0.05' },
+  { name: 'Helix (3D)', a: '<cos(t), sin(t), 0>', b: '<0, 0, t/4>', c: '', t0: '0', t1: '6pi', dt: '0.05' },
+  { name: 'Wobbly ring (3D)', a: '<2cos(t), 2sin(t), 0>', b: '<0, 0, 0.5sin(6t)>', c: '', t0: '0', t1: '2pi', dt: '0.02' }
+];
+
+/* ================= Evaluation ================= */
+function evalVec(comp, t) {
+  const v = comp.f(t);
+  return v.length === 2 ? [v[0], v[1], 0] : v;
+}
+function evalAt(t) {
+  const vecs = state.comps.map(c => (c ? evalVec(c, t) : null));
+  const p = [0, 0, 0];
+  for (const v of vecs) if (v) { p[0] += v[0]; p[1] += v[1]; p[2] += v[2]; }
+  return { vecs, p };
+}
+const finite3 = v => isFinite(v[0]) && isFinite(v[1]) && isFinite(v[2]);
+
+/* ---- "Use < > brackets" pop-up bubble ---- */
+const bubbles = [$('bubA'), $('bubB'), $('bubC')];
+const dismissed = ['', '', ''];   // text the student closed the bubble for
+function hideBubble(i) { bubbles[i].hidden = true; }
+function showBubble(i, e) {
+  if (dismissed[i] === inputs[i].value) return;
+  const b = bubbles[i];
+  b.replaceChildren();
+  const msg = document.createElement('span');
+  msg.className = 'msg';
+  msg.textContent = e.message;
+  b.append(msg);
+  if (e.fix && e.fix !== inputs[i].value) {
+    const fix = document.createElement('button');
+    fix.className = 'fix';
+    fix.textContent = 'Fix it';
+    fix.title = 'Change to: ' + e.fix;
+    fix.addEventListener('click', () => {
+      inputs[i].value = e.fix;
+      hideBubble(i);
+      rebuild(true);
+      inputs[i].focus();
+    });
+    b.append(fix);
+  }
+  const x = document.createElement('button');
+  x.className = 'x';
+  x.textContent = '×';
+  x.setAttribute('aria-label', 'Close');
+  x.addEventListener('click', () => { dismissed[i] = inputs[i].value; hideBubble(i); });
+  b.append(x);
+  b.hidden = false;
+}
+
+function rebuild(fit) {
+  let ok = true;
+  const comps = [null, null, null];
+  for (let i = 0; i < 3; i++) {
+    hideBubble(i);
+    try { comps[i] = parseVector(inputs[i].value); errs[i].textContent = ''; inputs[i].classList.remove('bad'); }
+    catch (e) {
+      inputs[i].classList.add('bad'); ok = false;
+      if (e.angle) { errs[i].textContent = ''; showBubble(i, e); }
+      else errs[i].textContent = e.message;
+    }
+  }
+  let t0, t1, dt;
+  const errT = $('errT');
+  tInputs.forEach(el => el.classList.remove('bad'));
+  try {
+    try { t0 = parseScalar(tInputs[0].value, 'Start'); } catch (e) { tInputs[0].classList.add('bad'); throw e; }
+    try { t1 = parseScalar(tInputs[1].value, 'End'); } catch (e) { tInputs[1].classList.add('bad'); throw e; }
+    try { dt = parseScalar(tInputs[2].value, 'Step'); } catch (e) { tInputs[2].classList.add('bad'); throw e; }
+    if (dt <= 0) { tInputs[2].classList.add('bad'); throw new Error('Step must be greater than 0'); }
+    if (t1 <= t0) { tInputs[1].classList.add('bad'); throw new Error('End must be greater than start'); }
+    if ((t1 - t0) / dt > 50000) { tInputs[2].classList.add('bad'); throw new Error('Step is too small (more than 50,000 points)'); }
+    errT.textContent = '';
+  } catch (e) { errT.textContent = e.message; ok = false; }
+
+  if (ok && !comps.some(Boolean)) {
+    errs[0].textContent = 'Enter a vector function to begin, e.g. <cos(t), sin(t)>';
+    ok = false;
+  }
+  if (!ok) { state.stale = state.valid; draw(); return; }
+
+  state.comps = comps;
+  state.srcs = inputs.map(el => el.value.trim().replace(/\s+/g, ' '));   // as typed, for the panel titles
+  state.dim = comps.some(c => c && c.dim === 3) ? 3 : 2;
+  state.t0 = t0; state.t1 = t1; state.dt = dt;
+  // step typed in units of pi (e.g. pi/6): show t values as multiples of pi
+  state.piMode = /pi|π/i.test(tInputs[2].value) && !!piFrac(dt);
+
+  const n = Math.floor((t1 - t0) / dt + 1e-9);
+  const ts = [];
+  for (let i = 0; i <= n; i++) ts.push(t0 + i * dt);
+  if (t1 - ts[ts.length - 1] > dt * 1e-6) ts.push(t1);
+
+  const min = [0, 0, 0], max = [0, 0, 0];
+  const grow = v => { if (!finite3(v)) return; for (let k = 0; k < 3; k++) { if (v[k] < min[k]) min[k] = v[k]; if (v[k] > max[k]) max[k] = v[k]; } };
+  state.samples = ts.map(t => {
+    const { vecs, p } = evalAt(t);
+    const run = [0, 0, 0];
+    for (const v of vecs) if (v) { run[0] += v[0]; run[1] += v[1]; run[2] += v[2]; grow(run); }
+    return { t, p, vecs };
+  });
+  // Smooth path: sampled finely, independent of the step size
+  const M = 4000;
+  state.fine = [];
+  // each vector's own range (with the origin), for its separate graph
+  const cbox = [0, 1, 2].map(() => ({ min: [0, 0, 0], max: [0, 0, 0] }));
+  for (let i = 0; i <= M; i++) {
+    const t = t0 + (t1 - t0) * i / M;
+    const { vecs, p } = evalAt(t);
+    grow(p);
+    vecs.forEach((v, k) => {
+      if (!v || !finite3(v)) return;
+      for (let d = 0; d < 3; d++) {
+        if (v[d] < cbox[k].min[d]) cbox[k].min[d] = v[d];
+        if (v[d] > cbox[k].max[d]) cbox[k].max[d] = v[d];
+      }
+    });
+    state.fine.push({ t, p, vecs });
+  }
+  state.compBox = cbox;
+  // The path also continues for one full time span before the start and after the end.
+  // (These points don't count toward fitting the view.)
+  const span = t1 - t0, E = 2000;
+  state.before = []; state.after = [];
+  for (let i = E; i >= 1; i--) state.before.push(evalAt(t0 - span * i / E).p);
+  for (let i = 1; i <= E; i++) state.after.push(evalAt(t1 + span * i / E).p);
+  state.bbox = { min, max };
+  state.valid = true; state.stale = false;
+
+  slider.min = t0; slider.max = t1;
+  if (!(state.t >= t0 && state.t <= t1)) state.t = t0;
+  state.t = snapT(state.t);
+  slider.value = state.t;
+  buildTable();
+  if (fit) fitView();
+  draw();
+}
+
+/* ================= Data table ================= */
+const MAX_ROWS = 10000;
+const tableWrap = $('tableWrap'), thead = $('dataTable').tHead, tbody = $('dataTable').tBodies[0];
+let hlIndex = -1;
+const fvec = v => '⟨' + v.slice(0, state.dim).map(fmt).join(', ') + '⟩';
+
+function buildTable() {
+  const cols = [0, 1, 2].filter(i => state.comps[i]);
+  let head = '<tr><th>t</th>';
+  // narrow "+" columns sit between the vector columns; the "+" only shows on the highlighted row
+  const PLUS = '<td class="plus" aria-hidden="true">+</td>';
+  cols.forEach((i, k) => { head += (k ? '<th class="plus"></th>' : '') + `<th style="color:${VCOL[i]}">${VNAME[i]}(t)</th>`; });
+  head += `<th style="color:${COL.p}">p(t)</th></tr>`;
+  thead.innerHTML = head;
+
+  const n = Math.min(state.samples.length, MAX_ROWS);
+  const rows = new Array(n);
+  for (let r = 0; r < n; r++) {
+    const s = state.samples[r];
+    let h = `<tr data-i="${r}"><td>${tHTML(s.t)}</td>`;
+    cols.forEach((i, k) => { h += (k ? PLUS : '') + `<td class="v${VNAME[i]}">${fvec(s.vecs[i])}</td>`; });
+    rows[r] = h + `<td class="vp">${fvec(s.p)}</td></tr>`;
+  }
+  tbody.innerHTML = rows.join('');
+  $('rowCount').textContent = `${state.samples.length} rows`;
+  $('tableNote').textContent = state.samples.length > MAX_ROWS
+    ? `Showing the first ${MAX_ROWS} rows. Use a larger step to see them all.` : '';
+  hlIndex = -1;
+}
+
+function highlightRow(i, scroll) {
+  if (i === hlIndex) return;
+  const rows = tbody.rows;
+  if (rows[hlIndex]) rows[hlIndex].classList.remove('cur');
+  hlIndex = i;
+  const r = rows[i];
+  if (!r) return;
+  r.classList.add('cur');
+  if (!scroll) return;
+  // keep the highlighted row visible inside the table pane (below the sticky header)
+  const headH = thead.offsetHeight, top = r.offsetTop, bot = top + r.offsetHeight;
+  if (top - headH < tableWrap.scrollTop) tableWrap.scrollTop = top - headH;
+  else if (bot > tableWrap.scrollTop + tableWrap.clientHeight) tableWrap.scrollTop = bot - tableWrap.clientHeight;
+}
+
+tbody.addEventListener('click', e => {
+  const tr = e.target.closest('tr');
+  if (!tr) return;
+  const s = state.samples[+tr.dataset.i];
+  if (!s) return;
+  state.t = s.t;
+  state.animPos = +tr.dataset.i;
+  slider.value = state.t;
+  draw(false);
+});
+
+// Index of the step time nearest to t, and that step time itself
+function stepIndex(t) {
+  const n = state.samples.length;
+  if (!n) return 0;
+  return Math.max(0, Math.min(n - 1, Math.round((t - state.t0) / state.dt)));
+}
+function snapT(t) {
+  return state.samples.length ? state.samples[stepIndex(t)].t : t;
+}
+
+/* ================= View ================= */
+function niceStep(raw) {
+  if (!(raw > 0) || !isFinite(raw)) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+}
+// The canvas can hold several graphs. VP is the rectangle being drawn right now,
+// and V2 / V3 are the 2D / 3D views used inside it.
+let VP = { x: 0, y: 0, w: 0, h: 0 }, V2 = view2, V3 = view3;
+
+// Where the graphs go: the main graph, plus (when "separately" is checked) one small
+// graph per entered vector across the top.
+function layout() {
+  const ids = state.valid && state.showSep ? [0, 1, 2].filter(i => state.comps[i]) : [];
+  if (!ids.length) return { main: { x: 0, y: 0, w: W, h: H }, panels: [], split: false };
+  // Split: each graph is its own framed window, with a gray gap (G) around and between them
+  const G = 10;
+  const top = Math.round(Math.max(130, Math.min(H * 0.36, H - 200)));
+  const n = ids.length, pw = (W - G * (n + 1)) / n;
+  return {
+    split: true,
+    main: { x: G, y: top + G / 2, w: W - 2 * G, h: H - top - G * 1.5 },
+    panels: ids.map((i, k) => {
+      const x0 = Math.round(G + k * (pw + G)), x1 = Math.round(G + k * (pw + G) + pw);
+      return { i, rect: { x: x0, y: G, w: x1 - x0, h: top - G * 1.5 } };
+    })
+  };
+}
+
+// Fit a bounding box into a rectangle, filling `frac` of it
+function fitInto(box, rect, v2, v3, frac) {
+  const { min, max } = box;
+  if (state.dim === 2) {
+    const w = max[0] - min[0], h = max[1] - min[1];
+    let s = Math.min(rect.w * frac / Math.max(w, 1e-9), rect.h * frac / Math.max(h, 1e-9));
+    if (!isFinite(s) || s > 1e6 || (w < 1e-6 && h < 1e-6)) s = 60;
+    v2.scale = s;
+    v2.cx = (min[0] + max[0]) / 2;
+    v2.cy = (min[1] + max[1]) / 2;
+  } else {
+    v3.center = [0, 1, 2].map(k => (min[k] + max[k]) / 2);
+    const R = Math.max(Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2, 1e-6);
+    v3.base = frac * 0.55 * Math.min(rect.w, rect.h) / R;
+    v3.zoom = 1; v3.panX = 0; v3.panY = 0;
+  }
+}
+function fitView() {
+  if (!state.bbox || !W) return;
+  fitInto(state.bbox, layout().main, view2, view3, 0.84);
+}
+function project(v) {
+  if (state.dim === 2) {
+    return [VP.x + VP.w / 2 + (v[0] - V2.cx) * V2.scale, VP.y + VP.h / 2 - (v[1] - V2.cy) * V2.scale];
+  }
+  const c = V3.center;
+  const x = v[0] - c[0], y = v[1] - c[1], z = v[2] - c[2];
+  const cy = Math.cos(V3.yaw), sy = Math.sin(V3.yaw);
+  const cp = Math.cos(V3.pitch), sp = Math.sin(V3.pitch);
+  const x1 = x * cy - y * sy, y1 = x * sy + y * cy;
+  const up = z * cp + y1 * sp;
+  const s = V3.base * V3.zoom;
+  return [VP.x + VP.w / 2 + V3.panX + x1 * s, VP.y + VP.h / 2 + V3.panY - up * s];
+}
+// Draw inside one rectangle, clipped to it, using the given views
+// framed = draw it as a separate window: white background, rounded corners, bold border
+function inViewport(rect, v2, v3, fn, framed) {
+  VP = rect; V2 = v2; V3 = v3;
+  const shape = () => {
+    ctx.beginPath();
+    if (framed && ctx.roundRect) ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 8);
+    else ctx.rect(rect.x, rect.y, rect.w, rect.h);
+  };
+  ctx.save();
+  shape();
+  ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.clip();
+  fn();
+  ctx.restore();
+  if (framed) {
+    shape();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#343a40'; ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+}
+function fmtTick(v, step) {
+  const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  return (Math.abs(v) < step * 1e-6 ? 0 : v).toFixed(d);
+}
+// t / pi as a fraction p/q (q up to 48), or null if it isn't one
+function piFrac(t) {
+  if (!isFinite(t)) return null;
+  const x = t / Math.PI;
+  for (let q = 1; q <= 48; q++) {
+    const p = Math.round(x * q);
+    if (Math.abs(x * q - p) < 1e-7 * q) return { p, q };
+  }
+  return null;
+}
+// A t value for display: a string, or in pi mode possibly a fraction
+// { sign, n: '5π', d: '6' } to be drawn stacked. Whole multiples stay inline: π, 2π, −3π.
+function tParts(t) {
+  const f = state.piMode ? piFrac(t) : null;
+  if (!f) return fmt(t);
+  if (f.p === 0) return '0';
+  const sign = f.p < 0 ? '−' : '', a = Math.abs(f.p);
+  const n = (a === 1 ? '' : a) + 'π';
+  return f.q === 1 ? sign + n : { sign, n, d: String(f.q) };
+}
+function tHTML(t) {
+  const v = tParts(t);
+  return typeof v === 'string' ? v
+    : `${v.sign}<span class="frac"><span>${v.n}</span><span>${v.d}</span></span>`;
+}
+// Canvas text with stacked fractions. items: strings and {sign, n, d} pieces.
+// Measures (draw = false) or draws, centered vertically on y. Returns { w, h }.
+function richText(items, x, y, font, px, color, draw) {
+  const fFont = font.replace(/\d+(\.\d+)?px/, Math.round(px * 0.78) + 'px');
+  let w = 0, h = px;
+  const parts = [];
+  for (const it of items) {
+    if (typeof it === 'string') {
+      ctx.font = font; const iw = ctx.measureText(it).width;
+      parts.push({ s: it, x: w }); w += iw;
+    } else {
+      if (it.sign) { ctx.font = font; parts.push({ s: it.sign, x: w }); w += ctx.measureText(it.sign).width; }
+      ctx.font = fFont;
+      const fw = Math.max(ctx.measureText(it.n).width, ctx.measureText(it.d).width) + 4;
+      parts.push({ f: it, x: w + 1, fw }); w += fw + 2;
+      h = Math.max(h, px * 1.6 + 4);
+    }
+  }
+  if (draw) {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const fh = px * 0.78;
+    for (const pass of [0, 1]) for (const pc of parts) {
+      const jobs = pc.s !== undefined
+        ? [[pc.s, font, x + pc.x, y]]
+        : [[pc.f.n, fFont, x + pc.x + pc.fw / 2, y - fh * 0.55 - 1], [pc.f.d, fFont, x + pc.x + pc.fw / 2, y + fh * 0.55 + 2]];
+      for (const [t, f, tx, ty] of jobs) {
+        ctx.font = f;
+        const cx = pc.s !== undefined ? tx + ctx.measureText(t).width / 2 : tx;
+        if (pass === 0) { ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(t, cx, ty); }
+        else { ctx.fillStyle = color; ctx.fillText(t, cx, ty); }
+      }
+      if (pc.f) {   // fraction bar
+        const bx0 = x + pc.x, bx1 = x + pc.x + pc.fw, by = y + 0.5;
+        ctx.lineCap = 'round';
+        if (pass === 0) { ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = 4; }
+        else { ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.2, px / 14); }
+        ctx.beginPath(); ctx.moveTo(bx0, by); ctx.lineTo(bx1, by); ctx.stroke();
+      }
+    }
+  }
+  return { w, h: Math.max(h, px + 3) };
+}
+function fmt(n) {
+  if (!isFinite(n)) return 'undef';
+  if (Math.abs(n) < 5e-10) return '0';
+  return String(Math.round(n * 1000) / 1000);
+}
+
+/* ================= Drawing ================= */
+function line(a, b) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+function haloText(txt, x, y, color, font) {
+  ctx.font = font || '600 13px system-ui, sans-serif';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineJoin = 'round';
+  ctx.strokeText(txt, x, y);
+  ctx.fillStyle = color; ctx.fillText(txt, x, y);
+}
+function arrow(p0, p1, color, width, label) {
+  const dx = p1[0] - p0[0], dy = p1[1] - p0[1], L = Math.hypot(dx, dy);
+  if (!(L > 0.5) || !isFinite(L)) return;
+  const ux = dx / L, uy = dy / L;
+  const head = Math.min(9 + width * 2.5, L * 0.5), hw = head * 0.42;
+  const bx = p1[0] - ux * head, by = p1[1] - uy * head;
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(bx + ux, by + uy); ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(p1[0], p1[1]);
+  ctx.lineTo(bx - uy * hw, by + ux * hw); ctx.lineTo(bx + uy * hw, by - ux * hw); ctx.closePath(); ctx.fill();
+  if (label && L > 18) nameLabel((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, -uy, ux, label, color);
+}
+
+// When drawing the main graph this holds the current time (e.g. "3"), so arrows are named
+// like a(3) with a vector arrow over the letter. In the small graphs it is null: just "a".
+let nameT = null;
+
+// Draw a vector's name beside the point (mx, my), pushed out along (nx, ny) so it clears the arrow
+function nameLabel(mx, my, nx, ny, name, color) {
+  const font = 'italic 700 24px "Cambria Math", Georgia, serif';
+  ctx.font = font;
+  const items = nameT === null ? [name] : [`${name}(`, nameT, ')'];
+  const { w, h: rh } = richText(items, 0, 0, font, 24, color, false);
+  const h = nameT === null ? 24 : Math.max(36, rh);
+  const off = 10 + Math.abs(nx) * w / 2 + Math.abs(ny) * h / 2;
+  const cx = mx + nx * off, cy = my + ny * off;
+  const x0 = cx - w / 2, ty = nameT === null ? cy : cy + 5;   // leave room above for the arrow
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  richText(items, x0, ty, font, 24, color, true);
+  if (nameT === null) return;
+  hitLabels.push({ key: name, color, r: { x: x0 - 4, y: ty - Math.max(27, rh / 2 + 4), w: w + 8, h: Math.max(44, rh + 8) } });   // hover target
+  // small arrow over the letter (vector notation)
+  ctx.font = font;
+  const lw = ctx.measureText(name).width;
+  const ay = ty - 16, ax0 = x0 + 2, ax1 = x0 + lw + 4;     // nudged right to follow the italic slant
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [stroke, width] of [['rgba(255,255,255,.92)', 5], [color, 2]]) {
+    ctx.strokeStyle = stroke; ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(ax0, ay); ctx.lineTo(ax1, ay);
+    ctx.moveTo(ax1 - 5, ay - 4); ctx.lineTo(ax1, ay); ctx.lineTo(ax1 - 5, ay + 4);
+    ctx.stroke();
+  }
+}
+
+// Does the segment A→B pass through rectangle r (grown by pad)?
+function segmentHitsRect(A, B, r, pad) {
+  for (let k = 0; k <= 24; k++) {
+    const x = A[0] + (B[0] - A[0]) * k / 24, y = A[1] + (B[1] - A[1]) * k / 24;
+    if (x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad) return true;
+  }
+  return false;
+}
+
+// Label a vector: its components sit next to the arrow's starting point (tail), so they stay
+// put while the vector turns. They use the first corner the arrow isn't passing through:
+// below-right, above-left, below-left, above-right. The name (a, b, c, p) goes beside the middle.
+function labelVector(A, B, text, color, name) {
+  const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+  const font = '700 20px ui-monospace, Consolas, monospace';
+  ctx.font = font;
+  const tw = ctx.measureText(text).width, th = 22, gap = 12;
+  const corners = [[gap, gap], [-gap - tw, -gap - th], [-gap - tw, gap], [gap, -gap - th]];
+  let pick = corners[0];
+  for (const c of corners) {
+    if (!segmentHitsRect(A, B, { x: A[0] + c[0], y: A[1] + c[1], w: tw, h: th }, 4)) { pick = c; break; }
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  haloText(text, A[0] + pick[0], A[1] + pick[1], color, font);
+
+  if (L > 18) {
+    let nx = -dy / L, ny = dx / L;           // a perpendicular to the arrow, pointing up the screen
+    if (ny > 0 || (ny === 0 && nx < 0)) { nx = -nx; ny = -ny; }
+    nameLabel((A[0] + B[0]) / 2, (A[1] + B[1]) / 2, nx, ny, name, color);
+  }
+}
+
+function drawGrid2D() {
+  const s = V2.scale;
+  const L = VP.x, T = VP.y, R = VP.x + VP.w, B = VP.y + VP.h;
+  const xmin = V2.cx - VP.w / 2 / s, xmax = V2.cx + VP.w / 2 / s;
+  const ymin = V2.cy - VP.h / 2 / s, ymax = V2.cy + VP.h / 2 / s;
+  const step = niceStep(80 / s), minor = step / 5;
+  const tickFont = '11.5px system-ui, sans-serif';
+  ctx.lineWidth = 1;
+  if (minor * s >= 10) {
+    ctx.strokeStyle = '#f1f3f5';
+    for (let k = Math.ceil(xmin / minor); k * minor <= xmax; k++) { const X = project([k * minor, 0, 0])[0]; line([X, T], [X, B]); }
+    for (let k = Math.ceil(ymin / minor); k * minor <= ymax; k++) { const Y = project([0, k * minor, 0])[1]; line([L, Y], [R, Y]); }
+  }
+  ctx.strokeStyle = '#dee2e6';
+  for (let k = Math.ceil(xmin / step); k * step <= xmax; k++) { const X = project([k * step, 0, 0])[0]; line([X, T], [X, B]); }
+  for (let k = Math.ceil(ymin / step); k * step <= ymax; k++) { const Y = project([0, k * step, 0])[1]; line([L, Y], [R, Y]); }
+
+  const O = project([0, 0, 0]);
+  const xAxisVisible = O[1] >= T && O[1] <= B, yAxisVisible = O[0] >= L && O[0] <= R;
+  ctx.strokeStyle = '#495057'; ctx.lineWidth = 1.5;
+  if (xAxisVisible) line([L, O[1]], [R, O[1]]);
+  if (yAxisVisible) line([O[0], T], [O[0], B]);
+
+  // tick labels (stick to the edges when an axis is off-screen)
+  const ly = Math.min(Math.max(O[1] + 4, T + 4), B - 16);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let k = Math.ceil(xmin / step); k * step <= xmax; k++) {
+    if (k === 0) continue;
+    haloText(fmtTick(k * step, step), project([k * step, 0, 0])[0], ly, '#6c757d', tickFont);
+  }
+  const lx = Math.min(Math.max(O[0] - 5, L + 30), R - 4);
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let k = Math.ceil(ymin / step); k * step <= ymax; k++) {
+    if (k === 0) continue;
+    haloText(fmtTick(k * step, step), lx, project([0, k * step, 0])[1], '#6c757d', tickFont);
+  }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+  if (O[0] > L + 10 && O[0] < R && O[1] > T && O[1] < B - 10) haloText('0', O[0] - 4, O[1] + 4, '#6c757d', tickFont);
+  // axis names
+  if (xAxisVisible) { ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; haloText('x', R - 8, O[1] - 4, '#343a40', 'italic 700 15px Georgia, serif'); }
+  if (yAxisVisible) { ctx.textAlign = 'left'; ctx.textBaseline = 'top'; haloText('y', O[0] + 7, T + 8 + (VP.titlePad || 0), '#343a40', 'italic 700 15px Georgia, serif'); }
+}
+
+function drawGrid3D(box) {
+  const b = box || { min: [-1, -1, -1], max: [1, 1, 1] };
+  const ext = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2], 1e-6);
+  const step = niceStep(ext / 6);
+  const gx0 = Math.floor(b.min[0] / step), gx1 = Math.ceil(b.max[0] / step);
+  const gy0 = Math.floor(b.min[1] / step), gy1 = Math.ceil(b.max[1] / step);
+  ctx.strokeStyle = '#e9ecef'; ctx.lineWidth = 1;
+  if ((gx1 - gx0) < 200 && (gy1 - gy0) < 200) {
+    for (let i = gx0; i <= gx1; i++) line(project([i * step, gy0 * step, 0]), project([i * step, gy1 * step, 0]));
+    for (let j = gy0; j <= gy1; j++) line(project([gx0 * step, j * step, 0]), project([gx1 * step, j * step, 0]));
+  }
+  const pad = ext * 0.12;
+  const names = ['x', 'y', 'z'];
+  for (let k = 0; k < 3; k++) {
+    const lo = [0, 0, 0], hi = [0, 0, 0];
+    lo[k] = Math.min(0, b.min[k]) - (b.min[k] < 0 ? pad : 0);
+    hi[k] = Math.max(0, b.max[k]) + pad;
+    if (hi[k] - lo[k] < ext * 0.4) hi[k] = lo[k] + ext * 0.4;
+    arrow(project(lo), project(hi), '#495057', 1.5);
+    const P = project(hi);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const O = project([0, 0, 0]);
+    const d = Math.hypot(P[0] - O[0], P[1] - O[1]) || 1;
+    haloText(names[k], P[0] + (P[0] - O[0]) / d * 14, P[1] + (P[1] - O[1]) / d * 14, '#343a40', 'italic 700 15px Georgia, serif');
+    // ticks
+    const n0 = Math.ceil(lo[k] / step), n1 = Math.floor(hi[k] / step);
+    if (n1 - n0 < 40) {
+      for (let i = n0; i <= n1; i++) {
+        if (i === 0) continue;
+        const q = [0, 0, 0]; q[k] = i * step;
+        const Q = project(q);
+        ctx.fillStyle = '#495057'; ctx.beginPath(); ctx.arc(Q[0], Q[1], 2, 0, 7); ctx.fill();
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        haloText(fmtTick(i * step, step), Q[0] + 4, Q[1] + 2, '#6c757d', '11px system-ui, sans-serif');
+      }
+    }
+  }
+}
+
+// Bold black dashed path (continuing before the start and after the end time),
+// with a black dot at each step time.
+function drawPath() {
+  if (!$('chkPath').checked) return;
+  const PATH_GRAY = '#5a5f66';   // dark gray for the path and its step dots
+  ctx.strokeStyle = PATH_GRAY; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+  ctx.setLineDash([12, 8]);
+  ctx.beginPath();
+  let pen = false;
+  const add = p => {
+    if (!finite3(p)) { pen = false; return; }
+    const P = project(p);
+    if (Math.abs(P[0]) > 1e5 || Math.abs(P[1]) > 1e5) { pen = false; return; }   // way off screen
+    if (pen) ctx.lineTo(P[0], P[1]); else { ctx.moveTo(P[0], P[1]); pen = true; }
+  };
+  for (const p of state.before) add(p);
+  for (const s of state.fine) add(s.p);
+  for (const p of state.after) add(p);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const n = state.samples.length;
+  const r = n <= 200 ? 7 : n <= 1000 ? 4.5 : 3;
+  ctx.fillStyle = PATH_GRAY;
+  for (const s of state.samples) {
+    if (!finite3(s.p)) continue;
+    const P = project(s.p);
+    ctx.beginPath(); ctx.arc(P[0], P[1], r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// "t = ..." next to each step dot. If the labels would run into each other,
+// only the dot for the current time gets one.
+function drawTimeLabels() {
+  // "Hide labels" hides all the t = labels, including the current one
+  if (!$('chkPath').checked || $('chkNoLabels').checked) return;
+  const font = '600 15px system-ui, sans-serif', curFont = '800 16px system-ui, sans-serif';
+  const cur = stepIndex(state.t);
+  const inView = P => P[0] >= VP.x && P[0] <= VP.x + VP.w && P[1] >= VP.y && P[1] <= VP.y + VP.h;
+
+  // Collect the dots on screen. Dots at the same spot (like the start and end of a
+  // closed curve) share one label, e.g. "t = 0, 6.283".
+  let groups = [], tooMany = false;
+  for (let k = 0; k < state.samples.length; k++) {
+    const s = state.samples[k];
+    if (!finite3(s.p)) continue;
+    const P = project(s.p);
+    if (!inView(P)) continue;
+    const g = groups.find(g => Math.abs(g.P[0] - P[0]) < 3 && Math.abs(g.P[1] - P[1]) < 3);
+    if (g) { g.ts.push(s.t); g.cur = g.cur || k === cur; }
+    else {
+      groups.push({ P, ts: [s.t], cur: k === cur });
+      if (groups.length > 80) { tooMany = true; break; }
+    }
+  }
+  // 't = ', then the times separated by commas (fractions of pi drawn stacked)
+  const items = g => ['t = '].concat(...g.ts.map((t, k) => k ? [', ', tParts(t)] : [tParts(t)]));
+  const pxOf = g => g.cur ? 16 : 15;
+  const measure = g => richText(items(g), 0, 0, g.cur ? curFont : font, pxOf(g), '#111', false);
+  // Put each label off to the side of the path (perpendicular to it), on the side away
+  // from the middle of the path, and far enough that the text clears the dashed line.
+  const mid = project([0, 1, 2].map(k => (state.bbox.min[k] + state.bbox.max[k]) / 2));
+  const dt = (state.t1 - state.t0) / 2000;
+  const normalAt = g => {
+    const t = g.ts[0];
+    const A = project(evalAt(t - dt).p), B = project(evalAt(t + dt).p);
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+    let nx, ny;
+    if (L > 1e-9 && isFinite(L)) { nx = -dy / L; ny = dx / L; }
+    else {                                    // path not moving here: point away from the middle
+      const ex = g.P[0] - mid[0], ey = g.P[1] - mid[1], E = Math.hypot(ex, ey);
+      if (E > 1e-9) { nx = ex / E; ny = ey / E; } else { nx = 0; ny = -1; }
+    }
+    const side = (g.P[0] - mid[0]) * nx + (g.P[1] - mid[1]) * ny;
+    if (side < -2 || (Math.abs(side) <= 2 && (ny > 0 || (ny === 0 && nx < 0)))) { nx = -nx; ny = -ny; }
+    return [nx, ny];
+  };
+  const boxOf = g => {
+    const { w, h } = measure(g);
+    const [nx, ny] = g.n || (g.n = normalAt(g));
+    const off = 26 + Math.abs(nx) * w / 2 + Math.abs(ny) * h / 2;
+    return { x: g.P[0] + nx * off - w / 2, y: g.P[1] + ny * off - h / 2, w, h };
+  };
+  let showAll = !tooMany;
+  if (showAll) {
+    const boxes = groups.map(boxOf);
+    const pad = 3;
+    outer:
+    for (let a = 0; a < boxes.length; a++) for (let b = a + 1; b < boxes.length; b++) {
+      const A = boxes[a], B = boxes[b];
+      if (A.x < B.x + B.w + pad && B.x < A.x + A.w + pad && A.y < B.y + B.h + pad && B.y < A.y + A.h + pad) {
+        showAll = false; break outer;
+      }
+    }
+  }
+  let list = showAll ? groups : groups.filter(g => g.cur);
+  if (!showAll && !list.length) {         // current dot wasn't collected (e.g. too many dots)
+    const s = state.samples[cur];
+    if (s && finite3(s.p)) list = [{ P: project(s.p), ts: [s.t], cur: true }];
+  }
+  for (const g of list) {
+    const b = boxOf(g);
+    richText(items(g), b.x, b.y + b.h / 2, g.cur ? curFont : font, pxOf(g), g.cur ? COL.p : '#111', true);
+  }
+}
+
+// Turn typed math into runs of text for display: "*" becomes a centered dot, and
+// whatever follows "^" (or "**") becomes a raised exponent. lvl 0 = normal, 1 = exponent, ...
+function mathRuns(src) {
+  const out = [];
+  const push = (t, lvl) => {
+    const last = out[out.length - 1];
+    if (last && last.lvl === lvl) last.t += t; else out.push({ t, lvl });
+  };
+  // the end of the bracket group that opens at j (or j itself if unmatched)
+  const groupEnd = (str, j) => {
+    let d = 0;
+    for (let k = j; k < str.length; k++) {
+      if ('([<'.includes(str[k])) d++;
+      else if (')]>'.includes(str[k]) && --d === 0) return k;
+    }
+    return str.length - 1;
+  };
+  const walk = (str, lvl) => {
+    let i = 0;
+    while (i < str.length) {
+      const c = str[i];
+      const pow = c === '^' ? 1 : (c === '*' && str[i + 1] === '*') ? 2 : 0;
+      if (pow) {
+        i += pow;
+        while (str[i] === ' ') i++;
+        let j = i;
+        if (str[j] === '-' || str[j] === '+') j++;
+        let ex;
+        if (str[j] === '(' || str[j] === '[') {
+          const e = groupEnd(str, j);
+          ex = str.slice(i, j) + (j === i ? str.slice(j + 1, e) : str.slice(j, e + 1));  // drop the outer ( ) of ^(...)
+          i = e + 1;
+        } else {
+          const m = /^(\d*\.?\d+|[A-Za-z_πθ]\w*)/.exec(str.slice(j));
+          let e = j + (m ? m[0].length : 0);
+          if (m && /[A-Za-z]/.test(m[0][0]) && str[e] === '(') e = groupEnd(str, e) + 1;  // e^sin(t)
+          ex = str.slice(i, e); i = e;
+        }
+        if (ex) walk(ex, lvl + 1); else push('^', lvl);
+      } else if (c === '*') {
+        push('\u2009\u22C5\u2009', lvl); i++;
+        while (str[i] === ' ') i++;
+        // drop a space just before the * too
+        const last = out[out.length - 1];
+        if (last) last.t = last.t.replace(/ (\u2009\u22C5\u2009)$/, '$1');
+      } else { push(c, lvl); i++; }
+    }
+  };
+  walk(src, 0);
+  return out;
+}
+
+// The same as HTML: * as a dot, exponents in <sup>
+function mathHTML(src) {
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let html = '', lvl = 0;
+  for (const r of mathRuns(src)) {
+    while (lvl < r.lvl) { html += '<sup>'; lvl++; }
+    while (lvl > r.lvl) { html += '</sup>'; lvl--; }
+    html += esc(r.t);
+  }
+  return html + '</sup>'.repeat(lvl);
+}
+
+// Draw runs from mathRuns, centered at cx with the top at y, shrinking to fit maxW
+function drawMathTitle(runs, cx, y, maxW, color) {
+  const fontOf = px => `italic 700 ${px}px "Cambria Math", Georgia, serif`;
+  const layoutAt = S => {
+    let w = 0;
+    const pieces = runs.map(r => {
+      const px = S * Math.pow(0.68, Math.min(r.lvl, 3));
+      ctx.font = fontOf(px);
+      const piece = { t: r.t, px, x: w, rise: r.lvl ? S * (0.38 + 0.2 * (r.lvl - 1)) : 0 };
+      w += ctx.measureText(r.t).width;
+      return piece;
+    });
+    return { pieces, w };
+  };
+  let S = 26, L = layoutAt(S);
+  if (L.w > maxW) { S = Math.max(11, Math.floor(S * maxW / L.w)); L = layoutAt(S); }
+  const hasSup = runs.some(r => r.lvl);
+  const base = y + (26 - S) / 2 + S * 0.85 + (hasSup ? S * 0.15 : 0);
+  const x0 = cx - L.w / 2;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
+  // halo first for every piece, then the text, so halos never cover neighboring letters
+  for (const pass of [0, 1]) for (const pc of L.pieces) {
+    ctx.font = fontOf(pc.px);
+    if (pass === 0) { ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.strokeText(pc.t, x0 + pc.x, base - pc.rise); }
+    else { ctx.fillStyle = color; ctx.fillText(pc.t, x0 + pc.x, base - pc.rise); }
+  }
+}
+
+// One small graph showing a single vector (a, b or c) by itself, drawn from the origin
+function drawPanel(pn, vecs) {
+  nameT = null;
+  const i = pn.i, R = pn.rect, box = state.compBox[i], color = VCOL[i];
+  const TITLE = 38;                           // room at the top for the title
+  const v2 = {}, v3 = { yaw: view3.yaw, pitch: view3.pitch };   // 3D panels turn with the main graph
+  fitInto(box, { x: R.x, y: R.y, w: R.w, h: R.h - TITLE }, v2, v3, 0.66);
+  // push the picture down below the title
+  if (state.dim === 2) v2.cy += (TITLE / 2) / v2.scale; else v3.panY = TITLE / 2;
+  const rect = { ...R, titlePad: TITLE };
+  inViewport(rect, v2, v3, () => {
+    if (state.dim === 2) drawGrid2D(); else drawGrid3D(box);
+    const v = vecs[i];
+    if (v && finite3(v)) {
+      const A = project([0, 0, 0]), B = project(v);
+      arrow(A, B, color, 3);
+      labelVector(A, B, fvec(v), color, VNAME[i]);
+    }
+    // title: the equation as typed, e.g. a(t) = <cos(t), sin(t)>, with * shown as a
+    // dot and powers as raised exponents, shrunk to fit the panel
+    drawMathTitle(mathRuns(`${VNAME[i]}(t) = ${state.srcs[i]}`), R.x + R.w / 2, R.y + 7, R.w - 16, color);
+  }, true);
+}
+
+function draw(scrollTable = true) {
+  if (state.valid) highlightRow(stepIndex(state.t), scrollTable);
+  if (!W) return;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const lay = layout(), M = lay.main;
+  ctx.fillStyle = lay.split ? '#ced4da' : '#fff';   // gray gaps between the windows
+  ctx.fillRect(0, 0, W, H);
+  $('hint').textContent = state.dim === 2
+    ? 'Drag to pan · Scroll to zoom'
+    : 'Drag to rotate · Shift+drag to pan · Scroll to zoom';
+
+  // keep the title, Reset button and hint inside the main (lower) graph
+  $('readout').style.top = (M.y + (W < 700 ? 54 : 14)) + 'px';
+  $('readout').style.left = (M.x + 18) + 'px';
+
+  // Hide / Show tab for the upper pane: on the divider when open, at the top when collapsed
+  const tog = $('sepToggle');
+  const names = [0, 1, 2].filter(i => state.comps[i]).map(i => VNAME[i] + '(t)').join(', ');
+  tog.hidden = !(state.valid && names);
+  if (!tog.hidden) {
+    tog.textContent = lay.split ? `▲ Hide ${names}` : `▼ Show ${names}`;
+    tog.title = lay.split ? 'Collapse the separate graphs' : 'Show each vector on its own axes';
+    // right side, just above "Display path"; straddles the border between the panes when open
+    tog.style.top = (lay.split ? M.y - 20 : 8) + 'px';
+    tog.style.right = (W - M.x - M.w + 12) + 'px';
+  }
+  // "Display path" sits just under the Hide/Show button
+  $('viewbtns').style.top = (tog.hidden ? M.y + 12 : lay.split ? M.y + 22 : 50) + 'px';
+  $('viewbtns').style.right = (W - M.x - M.w + 12) + 'px';
+  $('hint').style.bottom = (H - M.y - M.h + 10) + 'px';
+  $('hint').style.right = (W - M.x - M.w + 12) + 'px';
+
+  inViewport(M, view2, view3, () => drawMain(), lay.split);
+
+  if (lay.panels.length) {
+    const { vecs } = evalAt(state.t);
+    lay.panels.forEach(pn => drawPanel(pn, vecs));
+  }
+
+  // Hovering a name like a(3) shows its components and spotlights its cell in the table
+  const hov = state.valid ? hoveredLabel() : null;
+  hoverKey = hov ? hov.key : null;
+  for (const k of ['a', 'b', 'c', 'p']) $('dataTable').classList.toggle('hov-' + k, hoverKey === k);
+  canvas.style.cursor = hov ? 'pointer' : '';
+  if (hov) drawHoverBox(hov, M);
+}
+
+/* ---- Hovering a vector's name in the main graph ---- */
+let hitLabels = [], mouse = null, hoverKey = null;
+function hoveredLabel() {
+  if (!mouse) return null;
+  return hitLabels.find(h => mouse.x >= h.r.x && mouse.x <= h.r.x + h.r.w &&
+                             mouse.y >= h.r.y && mouse.y <= h.r.y + h.r.h) || null;
+}
+function drawHoverBox(h, M) {
+  const { vecs, p } = evalAt(state.t);
+  const v = h.key === 'p' ? p : vecs[VNAME.indexOf(h.key)];
+  if (!v) return;
+  const text = fvec(v), font = '700 20px ui-monospace, Consolas, monospace';
+  ctx.font = font;
+  const bw = ctx.measureText(text).width + 22, bh = 34;
+  let x = h.r.x + h.r.w / 2 - bw / 2, y = h.r.y - 6 - bh;
+  if (y < M.y + 4) y = h.r.y + h.r.h + 6;                  // no room above: put it below
+  x = Math.max(M.x + 4, Math.min(x, M.x + M.w - bw - 4));
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.18)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, bw, bh, 7); else ctx.rect(x, y, bw, bh);
+  ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = h.color; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = h.color; ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + bw / 2, y + bh / 2 + 1);
+}
+function updateHover(e) {
+  const r = canvas.getBoundingClientRect();
+  mouse = e ? { x: e.clientX - r.left, y: e.clientY - r.top } : null;
+  const h = hoveredLabel();
+  if ((h ? h.key : null) !== hoverKey) draw(false);
+}
+
+function drawMain() {
+  nameT = tParts(state.t);
+  hitLabels = [];
+  if (state.dim === 2) drawGrid2D(); else drawGrid3D(state.bbox);
+
+  const ro = $('readout');
+  if (!state.valid) { ro.innerHTML = '<span class="empty">Enter a(t) to see its path.</span>'; return; }
+
+  const { vecs, p } = evalAt(state.t);
+  drawPath();
+
+  const O = [0, 0, 0];
+  const hideNames = $('chkNoLabels').checked;   // "Hide labels": no a(t), b(t), c(t), p(t) names
+  // "Components only" mode: end-to-end on, position vector off.
+  // Then show each of a, b, c's components on the graph and box their cells in the table.
+  const componentsOnly = $('chkABC').checked && !$('chkP').checked;
+  $('dataTable').classList.toggle('boxABC', componentsOnly);
+  if ($('chkABC').checked) {
+    let tail = [0, 0, 0];
+    vecs.forEach((v, i) => {
+      if (!v || !finite3(v)) return;
+      const head = [tail[0] + v[0], tail[1] + v[1], tail[2] + v[2]];
+      // just the name, e.g. a(3); the components appear when the name is hovered
+      arrow(project(tail), project(head), VCOL[i], 3, hideNames ? null : VNAME[i]);
+      tail = head;
+    });
+  }
+  // "Resultant only" mode: position vector on, end-to-end components off.
+  // Then show p(t)'s components on the graph and box its cell in the table.
+  const resultantOnly = $('chkP').checked && !$('chkABC').checked;
+  $('dataTable').classList.toggle('boxP', resultantOnly);
+  if ($('chkP').checked && finite3(p)) arrow(project(O), project(p), COL.p, 3.5, hideNames ? null : 'p');
+
+  if (finite3(p)) {
+    const P = project(p);
+    ctx.fillStyle = COL.p; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(P[0], P[1], 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  drawTimeLabels();
+
+  // Title equation: p(t) = a(t) + b(t) + c(t), listing only the vectors that are entered
+  const terms = [0, 1, 2].filter(i => state.comps[i])
+    .map(i => `<span style="color:${VCOL[i]}">${VNAME[i]}(t)</span>`);
+  // and under it the same sum with each vector replaced by its equation as typed
+  const typed = [0, 1, 2].filter(i => state.comps[i])
+    .map(i => `<span style="color:${VCOL[i]}">${mathHTML(state.srcs[i])}</span>`);
+  const PLUS = '<span class="op"> + </span>';
+  let html = '<div class="eqs">' +
+    `<span style="color:${COL.p}">p(t)</span><span><span class="op">&nbsp;= </span>${terms.join(PLUS)}</span>` +
+    `<span></span><span class="typed"><span class="op">&nbsp;= </span>${typed.join(PLUS)}</span></div>`;
+  if (state.stale) html += '<div id="stale">Showing last valid graph — fix the error on the left to update.</div>';
+  ro.innerHTML = html;
+}
+
+/* ================= Interaction ================= */
+let drag = null;
+// Pointer position relative to the canvas, and whether it's over the main (lower) graph
+function canvasPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top, M = layout().main;
+  return { mx, my, M, inMain: my >= M.y };
+}
+canvas.addEventListener('pointerdown', e => {
+  if (!canvasPoint(e).inMain) return;   // the small a / b / c graphs don't pan or zoom
+  drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 1 || e.button === 2 };
+  canvas.setPointerCapture(e.pointerId);
+  canvas.classList.add('dragging');
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag) { updateHover(e); return; }
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (state.dim === 2) { view2.cx -= dx / view2.scale; view2.cy += dy / view2.scale; }
+  else if (drag.pan) { view3.panX += dx; view3.panY += dy; }
+  else {
+    view3.yaw += dx * 0.01;
+    view3.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, view3.pitch + dy * 0.01));
+  }
+  draw();
+});
+const endDrag = () => { drag = null; canvas.classList.remove('dragging'); };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('pointerleave', () => { if (!drag) updateHover(null); });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  const { mx, my, M, inMain } = canvasPoint(e);
+  if (!inMain) return;
+  e.preventDefault();
+  const f = Math.exp(-e.deltaY * 0.0015);
+  const ox = mx - (M.x + M.w / 2), oy = my - (M.y + M.h / 2);   // offset from the graph's center
+  if (state.dim === 2) {
+    const wx = view2.cx + ox / view2.scale, wy = view2.cy - oy / view2.scale;
+    view2.scale *= f;
+    view2.cx = wx - ox / view2.scale;
+    view2.cy = wy + oy / view2.scale;
+  } else {
+    // zoom toward the cursor
+    view3.panX = ox - (ox - view3.panX) * f;
+    view3.panY = oy - (oy - view3.panY) * f;
+    view3.zoom *= f;
+  }
+  draw();
+}, { passive: false });
+
+
+let debounce = null;
+const scheduleRebuild = () => { clearTimeout(debounce); debounce = setTimeout(() => rebuild(true), 250); };
+[...inputs, ...tInputs].forEach(el => {
+  el.addEventListener('input', scheduleRebuild);
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(debounce); rebuild(true); } });
+});
+['chkP', 'chkABC', 'chkPath', 'chkNoLabels'].forEach(id => $(id).addEventListener('change', draw));
+// splitting the pane changes the main graph's size, so refit it
+$('sepToggle').addEventListener('click', () => { state.showSep = !state.showSep; fitView(); draw(); });
+// hiding / showing the data table resizes the graph area; refit once the new size is known
+let refitOnResize = false;
+$('tableToggle').addEventListener('click', () => {
+  const hide = !document.body.classList.contains('noTable');
+  document.body.classList.toggle('noTable', hide);
+  const b = $('tableToggle');
+  b.textContent = hide ? '◀ Show data table' : 'Hide data table ▶';
+  b.title = hide ? 'Show the data table' : 'Hide the data table';
+  refitOnResize = true;
+});
+
+slider.addEventListener('input', () => {
+  state.t = snapT(parseFloat(slider.value));
+  state.animPos = stepIndex(state.t);
+  draw();
+});
+slider.addEventListener('change', () => { slider.value = state.t; });
+$('speed').addEventListener('change', e => { state.speed = parseFloat(e.target.value); });
+
+let lastTs = null;
+function tick(ts) {
+  if (!state.playing) { lastTs = null; return; }
+  if (lastTs !== null && state.valid) {
+    // Advance through the step times only (a full run takes about 8 s at 1x)
+    const n = state.samples.length;
+    state.animPos += n * ((ts - lastTs) / 1000) * state.speed / 8;
+    let k = Math.floor(state.animPos);
+    if (k >= n) {
+      if ($('chkLoop').checked) { state.animPos = 0; k = 0; }
+      else { k = n - 1; setPlaying(false); }
+    }
+    const t = state.samples[k].t;
+    if (t !== state.t) { state.t = t; slider.value = t; draw(); }
+  }
+  lastTs = ts;
+  requestAnimationFrame(tick);
+}
+function setPlaying(on) {
+  state.playing = on;
+  playBtn.textContent = on ? '❚❚ Pause' : '▶ Play';
+  if (on) {
+    if (state.t >= state.t1 - 1e-12) { state.t = state.t0; slider.value = state.t; draw(); }
+    state.animPos = stepIndex(state.t);
+    requestAnimationFrame(tick);
+  }
+}
+playBtn.addEventListener('click', () => setPlaying(!state.playing));
+
+const presetSel = $('preset');
+PRESETS.forEach((p, i) => { const o = document.createElement('option'); o.value = i; o.textContent = p.name; presetSel.appendChild(o); });
+function loadPreset(p) {
+  inputs[0].value = p.a; inputs[1].value = p.b; inputs[2].value = p.c;
+  tInputs[0].value = p.t0; tInputs[1].value = p.t1; tInputs[2].value = p.dt;
+  state.t = NaN;
+  view3.yaw = -2.2; view3.pitch = 0.45;
+  rebuild(true);
+  if (state.valid) { state.t = snapT(state.t0 + 0.3 * (state.t1 - state.t0)); slider.value = state.t; draw(); }
+}
+presetSel.addEventListener('change', () => {
+  if (presetSel.value !== '') loadPreset(PRESETS[+presetSel.value]);
+  presetSel.value = '';
+});
+
+/* ================= Sizing ================= */
+let firstSize = true;
+new ResizeObserver(() => {
+  const r = $('view').getBoundingClientRect();
+  W = r.width; H = r.height; DPR = window.devicePixelRatio || 1;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  if (firstSize || refitOnResize) { firstSize = refitOnResize = false; fitView(); }
+  draw();
+}).observe($('view'));
+
+// What students see when the page first opens. Set the checkboxes here too, because
+// browsers can bring back old checkbox states when the page is refreshed.
+$('chkP').checked = true;
+$('chkABC').checked = true;    // a, b, c end-to-end: on
+$('chkPath').checked = false;  // path: off
+$('chkNoLabels').checked = false;
+$('chkLoop').checked = true;
+state.showSep = true;
+loadPreset({ a: '<3, 4>', b: 't*<-1, 2>', c: '', t0: '-1', t1: '5', dt: '1' });
+})();
+</script>
+</body>
+</html>
