@@ -509,7 +509,7 @@ const state = {
   comps: [null, null, null], dim: 2, t0: 0, t1: 1, dt: 0.1,
   samples: [], fine: [], before: [], after: [], bbox: null, t: 0, valid: false, stale: false,
   playing: false, speed: 1, animPos: 0,
-  showSep: true          // the upper pane with a, b, c on their own axes (collapsible)
+  showSep: false         // the upper pane with a, b, c on their own axes (collapsible)
 };
 const view2 = { cx: 0, cy: 0, scale: 50 };
 const view3 = { yaw: -2.2, pitch: 0.45, zoom: 1, panX: 0, panY: 0, center: [0, 0, 0], base: 50 };
@@ -1558,7 +1558,7 @@ $('chkABC').checked = true;    // a, b, c end-to-end: on
 $('chkPath').checked = false;  // path: off
 $('chkNoLabels').checked = false;
 $('chkLoop').checked = true;
-state.showSep = true;
+state.showSep = false;  // separate a, b, c graphs start collapsed
 loadPreset({ a: '<3, 4>', b: 't*<-1, 2>', c: '', t0: '-1', t1: '5', dt: '1' });
 })();
 </script>
