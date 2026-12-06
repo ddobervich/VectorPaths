@@ -918,19 +918,30 @@ function arrow(p0, p1, color, width, label) {
 let nameT = null;
 
 // Draw a vector's name beside the point (mx, my), pushed out along (nx, ny) so it clears the arrow
-function nameLabel(mx, my, nx, ny, name, color) {
-  const font = 'italic 700 24px "Cambria Math", Georgia, serif';
-  ctx.font = font;
-  const items = nameT === null ? [name] : [`${name}(`, nameT, ')'];
-  const { w, h: rh } = richText(items, 0, 0, font, 24, color, false);
-  const h = nameT === null ? 24 : Math.max(36, rh);
+const NAME_FONT = 'italic 700 24px "Cambria Math", Georgia, serif';
+// Where a vector's name goes (without drawing it). tItem is the time shown in it, or null for just "a".
+function nameGeom(mx, my, nx, ny, name, tItem) {
+  const items = tItem === null ? [name] : [`${name}(`, tItem, ')'];
+  const { w, h: rh } = richText(items, 0, 0, NAME_FONT, 24, '#000', false);
+  const h = tItem === null ? 24 : Math.max(36, rh);
   const off = 10 + Math.abs(nx) * w / 2 + Math.abs(ny) * h / 2;
   const cx = mx + nx * off, cy = my + ny * off;
-  const x0 = cx - w / 2, ty = nameT === null ? cy : cy + 5;   // leave room above for the arrow
+  const x0 = cx - w / 2, ty = tItem === null ? cy : cy + 5;   // leave room above for the arrow
+  return { items, w, rh, x0, ty, rect: { x: x0 - 4, y: ty - Math.max(27, rh / 2 + 4), w: w + 8, h: Math.max(44, rh + 8) } };
+}
+// The box a named arrow from P0 to P1 puts its name in (null if the arrow is too short to be named)
+function arrowNameRect(P0, P1, name, tItem) {
+  const dx = P1[0] - P0[0], dy = P1[1] - P0[1], L = Math.hypot(dx, dy);
+  if (!(L > 18) || !isFinite(L)) return null;
+  return nameGeom((P0[0] + P1[0]) / 2, (P0[1] + P1[1]) / 2, -dy / L, dx / L, name, tItem).rect;
+}
+function nameLabel(mx, my, nx, ny, name, color) {
+  const font = NAME_FONT;
+  const { items, w, rh, x0, ty, rect } = nameGeom(mx, my, nx, ny, name, nameT);
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   richText(items, x0, ty, font, 24, color, true);
   if (nameT === null) return;
-  hitLabels.push({ key: name, color, r: { x: x0 - 4, y: ty - Math.max(27, rh / 2 + 4), w: w + 8, h: Math.max(44, rh + 8) } });   // hover target
+  hitLabels.push({ key: name, color, r: rect });   // hover target
   // small arrow over the letter (vector notation)
   ctx.font = font;
   const lw = ctx.measureText(name).width;
@@ -943,6 +954,20 @@ function nameLabel(mx, my, nx, ny, name, color) {
     ctx.moveTo(ax1 - 5, ay - 4); ctx.lineTo(ax1, ay); ctx.lineTo(ax1 - 5, ay + 4);
     ctx.stroke();
   }
+}
+
+// Does the segment A→B touch rectangle r (grown by pad)? Exact: clips the segment to the box.
+function segCrossesRect(A, B, r, pad) {
+  const x0 = r.x - pad, x1 = r.x + r.w + pad, y0 = r.y - pad, y1 = r.y + r.h + pad;
+  const dx = B[0] - A[0], dy = B[1] - A[1];
+  let lo = 0, hi = 1;
+  for (const [p, q] of [[-dx, A[0] - x0], [dx, x1 - A[0]], [-dy, A[1] - y0], [dy, y1 - A[1]]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) { if (t > hi) return false; if (t > lo) lo = t; }
+    else { if (t < lo) return false; if (t < hi) hi = t; }
+  }
+  return true;
 }
 
 // Does the segment A→B pass through rectangle r (grown by pad)?
@@ -1092,6 +1117,8 @@ function drawPath() {
 
 // "t = ..." next to each step dot. If the labels would run into each other,
 // only the dot for the current time gets one.
+// which side of the path the t = labels go on, and what it was worked out for
+const labelSide = { key: null, samples: null, sgn: 1 };
 function drawTimeLabels() {
   // "Hide labels" hides all the t = labels, including the current one
   if (!$('chkPath').checked || $('chkNoLabels').checked) return;
@@ -1136,12 +1163,51 @@ function drawTimeLabels() {
     if (side < -2 || (Math.abs(side) <= 2 && (ny > 0 || (ny === 0 && nx < 0)))) { nx = -nx; ny = -ny; }
     return [nx, ny];
   };
-  const boxOf = g => {
+  const boxAt = (g, sgn) => {
     const { w, h } = measure(g);
-    const [nx, ny] = g.n || (g.n = normalAt(g));
+    const [nx, ny] = (g.n0 || (g.n0 = normalAt(g))).map(v => v * sgn);
     const off = 26 + Math.abs(nx) * w / 2 + Math.abs(ny) * h / 2;
     return { x: g.P[0] + nx * off - w / 2, y: g.P[1] + ny * off - h / 2, w, h };
   };
+  // All the t = labels go on the same side of the path. Before drawing, check every step
+  // time: if at any of them a label would cover a vector arrow or a vector's name, put
+  // all of the labels on the other side (when that side is clearer).
+  const key = [state.t0, state.t1, state.dt, VP.x, VP.y, VP.w, VP.h, W, H,
+    JSON.stringify(view2), JSON.stringify(view3), $('chkABC').checked, $('chkP').checked, state.piMode].join('|');
+  if (labelSide.key !== key || labelSide.samples !== state.samples) {
+    const sides = [1, -1].map(sgn => groups.map(g => boxAt(g, sgn)));
+    const count = [0, 0];
+    const PAD = 4;
+    const overlaps = (r, q) => r.x < q.x + q.w + PAD && q.x < r.x + r.w + PAD && r.y < q.y + q.h + PAD && q.y < r.y + r.h + PAD;
+    const stride = Math.max(1, Math.ceil(state.samples.length / 150));   // at most ~150 times checked
+    for (let k = 0; k < state.samples.length; k += stride) {
+      const s = state.samples[k], tItem = tParts(s.t);
+      const segs = [], names = [];
+      if ($('chkABC').checked) {
+        let tail = [0, 0, 0];
+        s.vecs.forEach((v, i) => {
+          if (!v || !finite3(v)) return;
+          const head = [tail[0] + v[0], tail[1] + v[1], tail[2] + v[2]];
+          const A = project(tail), B = project(head);
+          segs.push([A, B]);
+          const r = arrowNameRect(A, B, VNAME[i], tItem); if (r) names.push(r);
+          tail = head;
+        });
+      }
+      if ($('chkP').checked && finite3(s.p)) {
+        const A = project([0, 0, 0]), B = project(s.p);
+        segs.push([A, B]);
+        const r = arrowNameRect(A, B, 'p', tItem); if (r) names.push(r);
+      }
+      for (const side of [0, 1]) for (const b of sides[side]) {
+        for (const [A, B] of segs) if (segCrossesRect(A, B, b, PAD)) count[side]++;
+        for (const q of names) if (overlaps(b, q)) count[side]++;
+      }
+    }
+    labelSide.sgn = count[0] > 0 && count[1] < count[0] ? -1 : 1;
+    labelSide.key = key; labelSide.samples = state.samples;
+  }
+  const boxOf = g => boxAt(g, labelSide.sgn);
   let showAll = !tooMany;
   if (showAll) {
     const boxes = groups.map(boxOf);
@@ -1475,6 +1541,14 @@ const scheduleRebuild = () => { clearTimeout(debounce); debounce = setTimeout(()
   el.addEventListener('input', scheduleRebuild);
   el.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(debounce); rebuild(true); } });
 });
+// Tab or Enter in the a(t) box jumps to b(t), and in b(t) to c(t)
+inputs.slice(0, 2).forEach((el, i) => el.addEventListener('keydown', e => {
+  if ((e.key === 'Tab' && !e.shiftKey) || e.key === 'Enter') {
+    e.preventDefault();
+    inputs[i + 1].focus();
+    inputs[i + 1].select();
+  }
+}));
 ['chkP', 'chkABC', 'chkPath', 'chkNoLabels'].forEach(id => $(id).addEventListener('change', draw));
 // splitting the pane changes the main graph's size, so refit it
 $('sepToggle').addEventListener('click', () => { state.showSep = !state.showSep; fitView(); draw(); });
