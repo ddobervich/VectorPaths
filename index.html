@@ -20,9 +20,8 @@
     width: 370px; flex: none; background: var(--panel); border-right: 1px solid var(--line);
     overflow-y: auto; padding: 18px 20px 28px;
   }
-  h1 { font-size: 19px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
-  .sub code, .help code { background: #eef0f3; padding: 1px 4px; border-radius: 4px; }
+  h1 { font-size: 19px; margin: 0 0 14px; }
+  .help code { background: #eef0f3; padding: 1px 4px; border-radius: 4px; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 0 8px; }
   label.vec { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 10px 0 4px; font-family: "Cambria Math", Georgia, serif; font-size: 16px; }
   .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
@@ -186,7 +185,6 @@
 <body>
 <aside id="panel">
   <h1>Vector Path Visualizer</h1>
-  <p class="sub">p(t) = a(t) + b(t) + c(t). Type vectors like <code>&lt;cos(t), sin(t)&gt;</code>, <code>t&lt;1, 2&gt;</code> or, for 3D, <code>&lt;cos(t), sin(t), t&gt;</code>.</p>
 
   <select id="preset" aria-label="Load an example">
     <option value="">Load an example…</option>
